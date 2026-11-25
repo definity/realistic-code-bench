@@ -1,0 +1,19 @@
+# A small non-thinking coder model. Non-thinking models are scored at temperature 0.2 with a
+# 4096-token budget, the usual settings for code benchmarks.
+
+[model]
+id = "Qwen/Qwen2.5-Coder-1.5B-Instruct"
+# revision = "<commit>"            # pin the weights; recorded in run.json either way
+
+[vllm]
+image = "vllm/vllm-openai:v0.34.0"
+# The model's recipe: published with the scores.
+serve_args = ["--dtype", "bfloat16", "--max-model-len", "32768"]
+# Machine tuning that does not change outputs: recorded separately.
+host_args = ["--gpu-memory-utilization", "0.85"]
+
+[request]
+max_tokens = 4096
+temperature = 0.2
+concurrency = 16
+languages = ["py", "cpp", "go"]

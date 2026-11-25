@@ -1,0 +1,16 @@
+# A small thinking model. Thinking models keep the model's own sampling defaults (from its
+# generation_config.json) and get a 32768-token budget so reasoning isn't cut off.
+
+[model]
+id = "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B"
+
+[vllm]
+image = "vllm/vllm-openai:v0.34.0"
+serve_args = ["--dtype", "bfloat16", "--max-model-len", "40960", "--reasoning-parser", "deepseek_r1"]
+host_args = ["--gpu-memory-utilization", "0.85"]
+
+[request]
+max_tokens = 32768
+# temperature omitted: the server applies the model's defaults
+concurrency = 16
+languages = ["py", "cpp", "go"]

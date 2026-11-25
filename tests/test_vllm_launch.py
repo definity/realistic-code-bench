@@ -1,0 +1,110 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from realistic_code_bench.vllm_launch import (
+    default_hf_home, download_command, launch_record, prepare_hf_cache, load_config, runner_image, serve_command,
+)
+
+EX = Path(__file__).resolve().parent.parent / "configs" / "examples"
+
+
+def test_load_non_thinking_example():
+    cfg = load_config(EX / "qwen2.5-coder-1.5b-instruct.toml")
+    assert cfg.model == "Qwen/Qwen2.5-Coder-1.5B-Instruct" and cfg.model_path is None
+    assert cfg.request.temperature == 0.2 and cfg.request.max_tokens == 4096
+    assert cfg.serve_args == ["--dtype", "bfloat16", "--max-model-len", "32768"]
+    assert cfg.host_args == ["--gpu-memory-utilization", "0.85"]
+    assert cfg.languages == ["py", "cpp", "go"]
+
+
+def test_load_thinking_example_leaves_temperature_unset():
+    cfg = load_config(EX / "deepseek-r1-distill-qwen-1.5b.toml")
+    assert cfg.request.temperature is None and cfg.request.max_tokens == 32768
+    assert "--reasoning-parser" in cfg.serve_args
+
+
+def write(tmp_path, model_section):
+    p = tmp_path / "c.toml"
+    p.write_text(model_section + '\n[vllm]\nimage = "vllm/vllm-openai:v0.34.0"\nserve_args = []\n'
+                 '[request]\nmax_tokens = 10\n')
+    return p
+
+
+def test_both_id_and_path_rejected(tmp_path):
+    with pytest.raises(ValueError, match="exactly one"):
+        load_config(write(tmp_path, '[model]\nid = "a/b"\npath = "/x"'))
+
+
+def test_neither_id_nor_path_rejected(tmp_path):
+    with pytest.raises(ValueError, match="exactly one"):
+        load_config(write(tmp_path, "[model]"))
+
+
+def test_defaults_when_optional_fields_missing(tmp_path):
+    cfg = load_config(write(tmp_path, '[model]\nid = "a/b"'))
+    assert cfg.host_args == [] and cfg.languages == ["py", "cpp", "go"] and cfg.request.concurrency == 16
+
+
+def test_runner_image_tag():
+    cfg = load_config(EX / "qwen2.5-coder-1.5b-instruct.toml")
+    assert runner_image(cfg) == "realistic-code-bench-vllm:v0.34.0-0.1.0"
+
+
+def test_serve_command_hub_model(tmp_path):
+    cfg = load_config(EX / "qwen2.5-coder-1.5b-instruct.toml")
+    cmd = serve_command(cfg, tmp_path / "run", tmp_path / "hf")
+    j = " ".join(cmd)
+    assert "--network none" in j and "--gpus all" in j
+    assert f"{tmp_path / 'hf'}:/hf:ro" in cmd and "HF_HOME=/hf" in cmd
+    assert "HF_HUB_OFFLINE=1" in cmd and f"{tmp_path / 'run'}:/rcb-run" in cmd
+    assert cmd[-3:] == ["python3", "-m", "realistic_code_bench.inner"]
+
+
+def test_serve_command_local_model_mounted_read_only(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text(f'[model]\npath = "{tmp_path}/weights"\n[vllm]\nimage = "vllm/vllm-openai:v0.34.0"\n'
+                 'serve_args = []\n[request]\nmax_tokens = 10\n')
+    cfg = load_config(p)
+    assert f"{tmp_path}/weights:/model:ro" in serve_command(cfg, tmp_path / "run", tmp_path / "hf")
+    assert download_command(cfg, tmp_path / "hf") is None
+    assert launch_record(cfg)["model_arg"] == "/model"
+
+
+def test_download_command_hub_model(tmp_path):
+    cfg = load_config(EX / "qwen2.5-coder-1.5b-instruct.toml")
+    cmd = download_command(cfg, tmp_path / "hf")
+    assert "--gpus" not in cmd and "--network" not in cmd
+    assert f"{tmp_path / 'hf'}:/hf" in cmd and "HF_HOME=/hf" in cmd and "HOME=/tmp" in cmd
+    # runs as the host user, so the files it adds to the user's cache stay theirs
+    assert cmd[cmd.index("--user") + 1] == f"{os.getuid()}:{os.getgid()}"
+    assert cmd[-2:] == ["download", "Qwen/Qwen2.5-Coder-1.5B-Instruct"]
+
+
+def test_launch_record_separates_args():
+    cfg = load_config(EX / "qwen2.5-coder-1.5b-instruct.toml")
+    rec = launch_record(cfg)
+    assert rec["serve_args"] == cfg.serve_args and rec["host_args"] == cfg.host_args
+    assert rec["model_arg"] == "Qwen/Qwen2.5-Coder-1.5B-Instruct" and rec["image"] == cfg.image
+    assert rec["command"].startswith("vllm serve Qwen/Qwen2.5-Coder-1.5B-Instruct --served-model-name bench")
+
+
+def test_serve_command_passes_host_user(tmp_path):
+    import os
+    cfg = load_config(EX / "qwen2.5-coder-1.5b-instruct.toml")
+    cmd = serve_command(cfg, tmp_path / "run", tmp_path / "hf")
+    assert f"RCB_UID={os.getuid()}" in cmd and f"RCB_GID={os.getgid()}" in cmd
+
+
+def test_default_hf_home_follows_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "custom"))
+    assert default_hf_home() == tmp_path / "custom"
+    monkeypatch.delenv("HF_HOME")
+    assert default_hf_home() == Path.home() / ".cache" / "huggingface"
+
+
+def test_prepare_hf_cache_creates_it_as_the_user(tmp_path):
+    # created here, not by docker -v (which would create it owned by root)
+    got = prepare_hf_cache(tmp_path / "a" / "hf")
+    assert got.is_dir() and got.stat().st_uid == os.getuid() and got.is_absolute()
