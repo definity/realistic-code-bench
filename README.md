@@ -56,9 +56,9 @@ as it is used. It does not replace harder or agentic benchmarks.
 
 ## 3. Quick start
 
-Requirements: Linux or macOS, Python 3.10+ and Docker. The scorer image builds locally in about a
-minute and takes about 650 MB. The GPU examples below assume Linux with an NVIDIA GPU and the
-NVIDIA Container Toolkit.
+Requirements: Linux, Python 3.10+ and Docker. The scorer image builds locally in about a minute
+and takes about 650 MB. The GPU examples below assume an NVIDIA GPU and the NVIDIA Container
+Toolkit.
 
 ```bash
 git clone https://github.com/definity/realistic-code-bench
