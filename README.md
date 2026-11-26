@@ -67,6 +67,12 @@ pip install -e .
 rcb setup                     # builds the scorer image
 ```
 
+For kit-managed vLLM runs, also build the runner image on the vLLM image the config names:
+
+```bash
+rcb setup --vllm-image vllm/vllm-openai:v0.34.0
+```
+
 ### A model that is already served
 
 llama.cpp server, with a model that doesn't think (4 slots of 8,192 tokens each):
@@ -115,12 +121,11 @@ rcb run \
 
 ### Kit-managed vLLM
 
-The kit starts vLLM itself and records the exact launch command. Weights download as the current
-user into the Hugging Face cache (`$HF_HOME`, or `~/.cache/huggingface`):
+The kit starts vLLM itself and records the exact launch command. It needs the runner image from
+`rcb setup --vllm-image` for the config's vLLM image. Weights download as the current user into the
+Hugging Face cache (`$HF_HOME`, or `~/.cache/huggingface`):
 
 ```bash
-rcb setup --vllm-image vllm/vllm-openai:v0.34.0
-
 rcb run \
   --vllm configs/examples/qwen2.5-coder-1.5b-instruct.toml \
   --out runs/qwen-coder-vllm

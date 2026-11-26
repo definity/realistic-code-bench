@@ -88,8 +88,13 @@ def _cmd_run(args, parser) -> int:
         parser.error(f"unknown language(s): {', '.join(bad)}; choose from {', '.join(LANGS)}")
     run_dir: Path = args.out
     if args.vllm:
-        from .vllm_launch import launch_record, load_config
+        from .vllm_launch import launch_record, load_config, runner_image
         cfg = load_config(args.vllm)
+        if subprocess.run(["docker", "image", "inspect", runner_image(cfg)],
+                          capture_output=True).returncode != 0:
+            print(f"rcb: runner image for {cfg.image} not found; run "
+                  f"`rcb setup --vllm-image {cfg.image}` first", file=sys.stderr)
+            return 1
         s = cfg.request
         langs = args.languages.split(",") if args.languages else cfg.languages
         record = {"mode": "vllm", "model": cfg.model, "endpoint": None, "launch": launch_record(cfg)}

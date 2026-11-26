@@ -108,3 +108,10 @@ def test_prepare_hf_cache_creates_it_as_the_user(tmp_path):
     # created here, not by docker -v (which would create it owned by root)
     got = prepare_hf_cache(tmp_path / "a" / "hf")
     assert got.is_dir() and got.stat().st_uid == os.getuid() and got.is_absolute()
+
+
+def test_runner_dockerfile_defaults_to_the_example_vllm_image():
+    from realistic_code_bench.cli import REPO
+    text = (REPO / "docker/vllm/Dockerfile").read_text()
+    default = next(l.split("=", 1)[1].strip() for l in text.splitlines() if l.startswith("ARG VLLM_IMAGE="))
+    assert default == load_config(REPO / "configs/examples/qwen2.5-coder-1.5b-instruct.toml").image
