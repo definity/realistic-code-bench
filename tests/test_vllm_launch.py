@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -115,3 +116,38 @@ def test_runner_dockerfile_defaults_to_the_example_vllm_image():
     text = (REPO / "docker/vllm/Dockerfile").read_text()
     default = next(l.split("=", 1)[1].strip() for l in text.splitlines() if l.startswith("ARG VLLM_IMAGE="))
     assert default == load_config(REPO / "configs/examples/qwen2.5-coder-1.5b-instruct.toml").image
+
+
+NV_ENTRY = "/opt/nvidia/nvidia_entrypoint.sh"
+
+
+def _wrapper(tmp_path, nvidia_entrypoint):
+    from realistic_code_bench.cli import REPO
+    text = (REPO / "docker/vllm/entrypoint.sh").read_text()
+    assert NV_ENTRY in text
+    script = tmp_path / "entrypoint.sh"
+    script.write_text(text.replace(NV_ENTRY, str(nvidia_entrypoint)))
+    return script
+
+
+def test_runner_entrypoint_runs_the_command_directly_without_nvidia_setup(tmp_path):
+    script = _wrapper(tmp_path, tmp_path / "missing.sh")
+    out = subprocess.run(["sh", str(script), "echo", "a b"], capture_output=True, text=True, check=True)
+    assert out.stdout == "a b\n"
+
+
+def test_runner_entrypoint_keeps_nvidia_setup_when_the_image_has_it(tmp_path):
+    # NVIDIA images enable CUDA forward compatibility in their entrypoint; skipping it breaks
+    # newer images on older drivers ("PTX was compiled with an unsupported toolchain")
+    nv = tmp_path / "nv.sh"
+    nv.write_text('#!/bin/sh\necho nvidia-setup\nexec "$@"\n')
+    nv.chmod(0o755)
+    script = _wrapper(tmp_path, nv)
+    out = subprocess.run(["sh", str(script), "echo", "a b"], capture_output=True, text=True, check=True)
+    assert out.stdout == "nvidia-setup\na b\n"
+
+
+def test_runner_dockerfile_uses_the_entrypoint_wrapper():
+    from realistic_code_bench.cli import REPO
+    text = (REPO / "docker/vllm/Dockerfile").read_text()
+    assert "ENTRYPOINT []" not in text and "entrypoint.sh" in text

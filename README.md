@@ -74,6 +74,14 @@ For managed vLLM runs, also build the runner image on the vLLM image the config 
 rcb setup --vllm-image vllm/vllm-openai:v0.34.0
 ```
 
+Optional, on NVIDIA systems such as DGX Spark (GB10): NVIDIA's NGC vLLM image is built and
+supported by NVIDIA for its hardware. To use it, build the runner on it and set `image` in the
+config's `[vllm]` section to the same name:
+
+```bash
+rcb setup --vllm-image nvcr.io/nvidia/vllm:26.11-py3
+```
+
 ### A model that is already served
 
 llama.cpp server, with a model that doesn't think (4 slots of 8,192 tokens each):
@@ -211,8 +219,8 @@ Per server:
 - **Temperature 0.2 for models without thinking,** the usual setting for code benchmarks of
   instruct models. Thinking models keep their own defaults, which their authors tune and usually
   ask users to keep.
-- **Concurrency:** 16 requests at a time (`--concurrency`). All languages share one limit, which keeps the server
-  busy through the slow tail of long answers. Lower it on memory-tight machines.
+- **Concurrency:** 16 requests at a time (`--concurrency`). All languages share one limit, which
+  keeps the server busy through the slow tail of long answers. Lower it on memory-tight machines.
 
 ## 6. Scoring
 
