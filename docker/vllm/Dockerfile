@@ -4,5 +4,5 @@ ARG VLLM_IMAGE=vllm/vllm-openai:v0.34.0
 FROM ${VLLM_IMAGE}
 COPY pyproject.toml README.md LICENSE /opt/realistic-code-bench/
 COPY realistic_code_bench /opt/realistic-code-bench/realistic_code_bench
-RUN pip install --no-cache-dir --no-deps /opt/realistic-code-bench
+RUN pip install --no-cache-dir --no-deps --root-user-action=ignore /opt/realistic-code-bench
 ENTRYPOINT []

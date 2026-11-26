@@ -5,9 +5,10 @@ MultiPL-E translates HumanEval into about 20 languages; each is a config of the
 `humaneval-java`, ...). To add one:
 
 1. **Language entry.** In `realistic_code_bench/problems.py`, add a `Lang` to `LANGS`:
+    - its key, used in `--languages` (e.g. `rs`);
     - its display name, used in the prompt;
     - its code-fence tag;
-    - the dataset config;
+    - the dataset repo and config;
     - the pinned revision;
     - the evaluator key, which is the `language` value MultiPL-E's `containerized_eval.py`
       dispatches on, e.g. `rs`;
@@ -26,7 +27,9 @@ MultiPL-E translates HumanEval into about 20 languages; each is a config of the
 4. **Toolchain.** Install the compiler or runtime in `docker/scorer/Dockerfile`. Then add the
    language to the Docker tests in `tests/test_scorer_docker.py`, with a known-correct answer and
    a wrong one, and run `pytest -m docker`.
-5. **Docs.** Add the language and its problem count to the README.
+5. **Reports.** Add the key to `ORDER` in `realistic_code_bench/report.py`, and its column to the
+   table header there, or the language's scores won't appear in `rcb report`.
+6. **Docs.** Add the language and its problem count to the README.
 
 Before relying on the scores, validate the new language: score the dataset's reference solutions
 (MultiPL-E publishes them for most languages), and they should essentially all pass.

@@ -1,6 +1,7 @@
 """Ask the server what it is, so a run records how the model was actually served."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from urllib.parse import urlsplit, urlunsplit
@@ -23,7 +24,7 @@ async def _get_json(session, method, url, **kw):
             if resp.status >= 300:
                 return None
             return json.loads(await resp.text())
-    except (aiohttp.ClientError, json.JSONDecodeError, UnicodeDecodeError, OSError):
+    except (aiohttp.ClientError, json.JSONDecodeError, UnicodeDecodeError, OSError, asyncio.TimeoutError):
         return None
 
 
@@ -59,8 +60,16 @@ async def probe(base_url: str, model: str, api_key: str | None = None) -> dict:
             model_max = next((v for k, v in (show.get("model_info") or {}).items()
                               if k.endswith(".context_length")), None)
             ver = await _get_json(s, "GET", f"{root}/api/version")
-            info.update(kind="ollama", version=(ver or {}).get("version"),
-                        context_length=int(num_ctx.group(1)) if num_ctx else None)
+            # The context actually in use (Modelfile num_ctx, OLLAMA_CONTEXT_LENGTH or Ollama's
+            # default) is reported only for a loaded model; a generate request without a prompt
+            # loads it without generating anything.
+            await _get_json(s, "POST", f"{root}/api/generate", json={"model": model},
+                            timeout=aiohttp.ClientTimeout(total=600))  # loading can take minutes
+            ps = await _get_json(s, "GET", f"{root}/api/ps")
+            loaded = next((m for m in (ps or {}).get("models", []) if isinstance(m, dict)
+                           and model in (m.get("name"), m.get("model"))), {})
+            ctx = loaded.get("context_length") or (int(num_ctx.group(1)) if num_ctx else None)
+            info.update(kind="ollama", version=(ver or {}).get("version"), context_length=ctx)
             info["details"] = {"parameters": params, "has_template": bool(show.get("template")),
                                "model_max_context": model_max}
             return info

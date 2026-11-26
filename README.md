@@ -57,7 +57,8 @@ as it is used. It does not replace harder or agentic benchmarks.
 ## 3. Quick start
 
 Requirements: Linux or macOS, Python 3.10+ and Docker. The scorer image builds locally in about a
-minute and takes about 650 MB.
+minute and takes about 650 MB. The GPU examples below assume Linux with an NVIDIA GPU and the
+NVIDIA Container Toolkit.
 
 ```bash
 git clone https://github.com/definity/realistic-code-bench
@@ -78,6 +79,7 @@ rcb setup --vllm-image vllm/vllm-openai:v0.34.0
 llama.cpp server, with a model that doesn't think (4 slots of 8,192 tokens each):
 
 ```bash
+pip install huggingface_hub   # provides the hf command
 hf download Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF \
   qwen2.5-coder-1.5b-instruct-q8_0.gguf \
   --local-dir models
@@ -98,9 +100,12 @@ rcb run \
   --out runs/qwen-coder-llamacpp
 ```
 
-Ollama:
+Ollama, with a context large enough for the answers (its default is small):
 
 ```bash
+OLLAMA_CONTEXT_LENGTH=8192 ollama serve   # or set num_ctx in a Modelfile
+ollama pull qwen2.5-coder:1.5b
+
 rcb run \
   --endpoint http://localhost:11434 \
   --model qwen2.5-coder:1.5b \
@@ -109,9 +114,19 @@ rcb run \
   --out runs/qwen-coder-ollama
 ```
 
-vLLM, with a thinking model:
+vLLM, with a thinking model and its reasoning parser:
 
 ```bash
+docker run -d --name vllm --gpus all --ipc=host \
+  -p 127.0.0.1:8000:8000 \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp -e HF_HOME=/hf \
+  -v ~/.cache/huggingface:/hf \
+  vllm/vllm-openai:v0.34.0 \
+  deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B \
+  --reasoning-parser deepseek_r1 \
+  --max-model-len 40960
+
 rcb run \
   --endpoint http://localhost:8000 \
   --model deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B \
@@ -148,10 +163,16 @@ rcb report --method runs/qwen-coder-vllm
 - `--extra-body '{"chat_template_kwargs": {"enable_thinking": false}}'`: pass server-specific
   options.
 - `--deadline-hours 12`: stop the run after that long.
+- `--concurrency 8`: requests in flight (default 16).
+- `--label NAME`, `--hardware-note TEXT`: shown in reports.
+- `--api-key KEY`: for servers that need one (default: `$OPENAI_API_KEY`; never saved).
+- `--no-score`: only collect answers; score them later with `rcb score runs/NAME`.
 
-Every answer is saved as it arrives, and rerunning the same command resumes an interrupted run.
-Requests that fail with a server error or a dropped connection are retried a few times before the
-run stops.
+Every answer is saved as it arrives. Ctrl-C, `--deadline-hours`, or a request that keeps failing
+stops the run with its answers kept, and rerunning the same command resumes it. Requests that fail
+with a server error or a dropped connection are retried a few times first. A run directory keeps
+its model and request settings: rerunning it with different ones is refused, so use a new
+`--out`.
 
 ## 4. Server setup
 
@@ -190,7 +211,7 @@ Per server:
 - **Temperature 0.2 for models without thinking,** the usual setting for code benchmarks of
   instruct models. Thinking models keep their own defaults, which their authors tune and usually
   ask users to keep.
-- **Concurrency:** 16 requests at a time. All languages share one limit, which keeps the server
+- **Concurrency:** 16 requests at a time (`--concurrency`). All languages share one limit, which keeps the server
   busy through the slow tail of long answers. Lower it on memory-tight machines.
 
 ## 6. Scoring

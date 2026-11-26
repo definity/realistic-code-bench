@@ -27,6 +27,10 @@ class RequestFailed(RuntimeError):
     pass
 
 
+class DeadlineReached(RuntimeError):
+    pass
+
+
 @dataclass
 class RequestSettings:
     max_tokens: int
@@ -179,10 +183,13 @@ async def run_languages(base_url: str, model: str, langs: list[str], problems: d
                  for l in langs]
         try:
             stats = await asyncio.wait_for(asyncio.gather(*tasks), timeout=s.deadline_s)
-        except BaseException:
+        except BaseException as e:
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            if isinstance(e, asyncio.TimeoutError):  # only wait_for raises it here
+                raise DeadlineReached(f"stopped at the --deadline-hours limit "
+                                      f"({s.deadline_s / 3600:g} h)") from None
             raise
     return dict(zip(langs, stats))
 
@@ -194,6 +201,6 @@ def run_or_explain(base_url: str, model: str, langs: list[str], problems: dict[s
     try:
         asyncio.run(run_languages(base_url, model, langs, problems, run_dir, s))
         return 0
-    except RequestFailed as e:
+    except (RequestFailed, DeadlineReached) as e:
         print(f"rcb: {e}\nrcb: answers so far are saved; rerun the same command to resume", file=sys.stderr)
         return 1

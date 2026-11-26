@@ -132,7 +132,8 @@ def test_vllm_run_without_runner_image_names_setup_command(tmp_path, capsys, mon
 
     def fake_run(cmd, *a, **k):
         calls.append(cmd)
-        return Done(1 if cmd[:3] == ["docker", "image", "inspect"] else 0)
+        runner = cmd[:3] == ["docker", "image", "inspect"] and cmd[3].startswith("realistic-code-bench-vllm")
+        return Done(1 if runner else 0)  # scorer image present, runner image missing
 
     monkeypatch.setattr(cli.subprocess, "run", fake_run)
     rc = cli.main(["run", "--vllm", str(cli.REPO / "configs/examples/qwen2.5-coder-1.5b-instruct.toml"),
@@ -140,3 +141,80 @@ def test_vllm_run_without_runner_image_names_setup_command(tmp_path, capsys, mon
     assert rc == 1
     assert "rcb setup --vllm-image vllm/vllm-openai:v0.34.0" in capsys.readouterr().err
     assert all(c[:3] == ["docker", "image", "inspect"] for c in calls)  # nothing pulled or started
+
+
+def test_deadline_stops_cleanly_and_explains_resume(server, tmp_path, capsys):
+    import time
+    server.reply = lambda body, n: (time.sleep(0.5), (200, {"choices": [{"message": {"content": "x"},
+                                    "finish_reason": "stop"}], "usage": {"completion_tokens": 1}}))[1]
+    rc = cli.main(base_args(server, tmp_path / "run", "--limit", "2", "--deadline-hours", str(0.2 / 3600)))
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "--deadline-hours" in err and "rerun the same command to resume" in err
+    assert "Traceback" not in err
+
+
+def test_unreachable_endpoint_is_a_message_not_a_traceback(tmp_path, capsys, monkeypatch):
+    import socket
+    monkeypatch.setattr(cli, "load_problems", fake_problems)
+    with socket.socket() as sk:
+        sk.bind(("127.0.0.1", 0))
+        port = sk.getsockname()[1]
+    rc = cli.main(["run", "--endpoint", f"http://127.0.0.1:{port}", "--model", "m", "--max-tokens", "10",
+                   "--no-score", "--out", str(tmp_path / "r")])
+    assert rc == 1
+    assert capsys.readouterr().err.startswith("rcb: no answer from")
+
+
+def test_missing_docker_is_explained(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert cli.main(["setup"]) == 1
+    assert "docker" in capsys.readouterr().err.lower()
+
+
+def test_failed_docker_build_is_explained(capsys, monkeypatch):
+    import subprocess
+
+    def fail(cmd, *a, **k):
+        raise subprocess.CalledProcessError(17, cmd)
+
+    monkeypatch.setattr(cli.subprocess, "run", fail)
+    assert cli.main(["setup"]) == 1
+    err = capsys.readouterr().err
+    assert "docker build" in err and "17" in err
+
+
+def test_ctrl_c_explains_resume(capsys, monkeypatch):
+    def interrupted(args, parser):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_dispatch", interrupted)
+    assert cli.main(["report", "x"]) == 130
+    assert "rerun the same command to resume" in capsys.readouterr().err
+
+
+def test_missing_scorer_image_is_caught_before_any_request(server, tmp_path, capsys, monkeypatch):
+    from realistic_code_bench import sandbox
+
+    def no_image(image):
+        raise RuntimeError(f"scorer image {image} not found; run `rcb setup` first")
+
+    monkeypatch.setattr(sandbox, "require_image", no_image)
+    args = [a for a in base_args(server, tmp_path / "run", "--limit", "1") if a != "--no-score"]
+    assert cli.main(args) == 1
+    assert "rcb setup" in capsys.readouterr().err
+    assert server.bodies == []
+
+
+@pytest.mark.parametrize("cmd", [["report"], ["report", "--method"], ["score"]])
+def test_not_a_run_directory_is_explained(cmd, tmp_path, capsys):
+    assert cli.main([*cmd, str(tmp_path / "nope")]) == 1
+    assert "not a run directory" in capsys.readouterr().err
+
+
+def test_report_on_unscored_run_says_how_to_score(server, tmp_path, capsys):
+    out = tmp_path / "run"
+    assert cli.main(base_args(server, out, "--limit", "1")) == 0  # base_args has --no-score
+    capsys.readouterr()
+    assert cli.main(["report", str(out)]) == 0
+    assert f"rcb score {out}" in capsys.readouterr().err

@@ -1,8 +1,7 @@
 # Tips for unified-memory machines
 
-On machines where the CPU and GPU share one pool of memory, such as Apple-silicon-class designs and
-desktop AI boxes with a GPU on the same package, vLLM's defaults can misjudge how much memory it may
-use. Long benchmark runs also keep the chip busy for hours. These settings change memory use,
+On machines where the CPU and GPU share one pool of memory, such as desktop AI boxes with an NVIDIA
+GPU on the same package as the CPU, vLLM's defaults can misjudge how much memory it may use. Long benchmark runs also keep the chip busy for hours. These settings change memory use,
 loading and heat, not outputs. In kit-managed mode they go in `host_args`, so they're recorded
 separately from the model's recipe.
 

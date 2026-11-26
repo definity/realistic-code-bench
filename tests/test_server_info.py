@@ -82,3 +82,37 @@ def test_no_warning_when_context_fits():
 
 def test_no_warning_when_unknown():
     assert context_warning({"kind": "unknown", "context_length": None}, max_tokens=32768) is None
+
+
+def test_ollama_context_from_loaded_model_when_set_by_env():
+    """OLLAMA_CONTEXT_LENGTH leaves no num_ctx in /api/show; /api/ps reports the loaded context."""
+    info = probe_with({"GET /v1/models": (200, MODELS),
+                       "POST /api/show": (200, {"parameters": "", "model_info": {"qwen2.context_length": 32768}}),
+                       "POST /api/generate": (200, {"done": True}),
+                       "GET /api/ps": (200, {"models": [{"name": "other", "context_length": 2048},
+                                                        {"name": "m", "model": "m", "context_length": 8192}]})})
+    assert info["kind"] == "ollama" and info["context_length"] == 8192
+
+
+def test_slow_answer_counts_as_no_answer():
+    import aiohttp
+    from aiohttp import web
+    from realistic_code_bench.server_info import _get_json
+
+    async def go():
+        async def slow(request):
+            await asyncio.sleep(1)
+            return web.json_response({})
+        app = web.Application()
+        app.router.add_get("/slow", slow)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=0.1)) as s:
+                return await _get_json(s, "GET", f"http://127.0.0.1:{port}/slow")
+        finally:
+            await runner.cleanup()
+    assert asyncio.run(go()) is None

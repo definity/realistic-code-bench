@@ -81,3 +81,12 @@ def test_method_lists_host_args_separately(tmp_path):
     assert "--dtype bfloat16" in serve_block and "gpu-memory-utilization" not in serve_block
     assert "`--gpu-memory-utilization 0.85`" in text and "does not change outputs" in text
     assert "temperature 0.2" in text
+
+
+def test_method_answers_per_problem_wording(tmp_path):
+    a, _ = two_runs(tmp_path)
+    assert "1 answer per problem" in method(a)
+    run = json.loads((a / "run.json").read_text())
+    run["request"]["n"] = 4
+    (a / "run.json").write_text(json.dumps(run))
+    assert "4 answers per problem" in method(a)

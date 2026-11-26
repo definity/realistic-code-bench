@@ -10,7 +10,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__
+from . import __version__, sandbox
 from .client import RequestSettings, run_or_explain
 from .problems import LANGS, load_problems, save_problems
 from .report import method, table
@@ -106,6 +106,8 @@ def _cmd_run(args, parser) -> int:
         s = RequestSettings(max_tokens=args.max_tokens)
         record = {"mode": "endpoint", "model": args.model, "endpoint": normalize_endpoint(args.endpoint),
                   "launch": None}
+    if not args.no_score:
+        sandbox.require_image(SCORER_IMAGE)  # fail now, not after hours of generation
     for k in ("max_tokens", "temperature", "n", "extra_body", "concurrency"):
         if getattr(args, k, None) is not None:
             setattr(s, k, getattr(args, k))
@@ -187,18 +189,48 @@ def _cmd_setup(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    try:
+        return _dispatch(args, parser)
+    except FileNotFoundError as e:
+        if e.filename != "docker":
+            raise
+        print("rcb: docker not found; install Docker and make sure `docker` is on PATH", file=sys.stderr)
+    except subprocess.CalledProcessError as e:
+        print(f"rcb: `{' '.join(map(str, e.cmd[:2]))} ...` failed with exit code {e.returncode}; "
+              f"see the messages above", file=sys.stderr)
+    except RuntimeError as e:
+        print(f"rcb: {e}", file=sys.stderr)
+    except KeyboardInterrupt:
+        print("\nrcb: interrupted; answers so far are saved; rerun the same command to resume",
+              file=sys.stderr)
+        return 130
+    return 1
+
+
+def _dispatch(args, parser) -> int:
     if args.cmd == "setup":
         return _cmd_setup(args)
     if args.cmd == "run":
         return _cmd_run(args, parser)
     if args.cmd == "score":
+        _require_run_dirs([args.run_dir])
         score_run(args.run_dir, workers=args.workers)
         print(table([args.run_dir]))
         return 0
     if args.cmd == "report":
+        _require_run_dirs(args.run_dirs)
+        for d in args.run_dirs:
+            if not (d / "scores.json").exists():
+                print(f"rcb: note: {d} has no scores yet; run `rcb score {d}`", file=sys.stderr)
         print(method(args.run_dirs[0]) if args.method else table(args.run_dirs))
         return 0
     return 2
+
+
+def _require_run_dirs(dirs: list[Path]) -> None:
+    for d in dirs:
+        if not (d / "run.json").is_file():
+            raise RuntimeError(f"{d} is not a run directory (no run.json); `rcb run --out` creates one")
 
 
 if __name__ == "__main__":

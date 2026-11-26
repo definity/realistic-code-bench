@@ -90,7 +90,7 @@ def method(run_dir: Path) -> str:
         lines.append(f"- **Server:** {server}, at the user's own launch settings.")
     tokens, samples, hits = _totals(stats)
     lines.append(f"- **Requests:** `/v1/chat/completions`, one user message, sampling with {_sampling(req)}, "
-                 f"up to {req.get('max_tokens', 0):,} new tokens, {req.get('n', 1)} answer(s) per problem. "
+                 f"up to {req.get('max_tokens', 0):,} new tokens, {req.get('n', 1)} answer{'' if req.get('n', 1) == 1 else 's'} per problem. "
                  f"Answers averaged {round(tokens / max(samples, 1)):,} tokens including any reasoning; "
                  f"{hits} of {samples} reached the limit.")
     example = message("py", "<signature and docstring>").split("\n\n")[0]
