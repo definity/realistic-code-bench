@@ -1,56 +1,43 @@
 # realistic-code-bench
 
-Coding scores for local models that match what you actually get when you use them.
+Coding scores for local models, measured the way the models are actually used.
 
-`rcb` asks a model to write functions for HumanEval's 164 problems, in Python, C++ and Go, through its
-normal OpenAI-compatible chat endpoint (vLLM, Ollama, llama.cpp server or anything else that speaks
-`/v1/chat/completions`). It sends the model the request with its own default thinking mode and
-sampling. Then it runs the answers against the benchmark's tests inside a locked-down container.
+`rcb` asks a model to solve HumanEval's 164 problems in Python, C++ and Go through its normal
+OpenAI-compatible chat endpoint: vLLM, Ollama, llama.cpp server, or anything else that serves
+`/v1/chat/completions`. The model keeps its default thinking mode and sampling. The answers run
+against the benchmark's tests in a locked-down container.
 
-The point of the kit is the method, which this README explains. The code exists to make the method
-easy to repeat.
+The method is the point of the kit. The code makes it easy to repeat.
 
-## 1. What "realistic" means here
+## 1. What "realistic" means
 
-Most published code scores for local models were not produced the way people run those models:
+Many published code scores for local models come from setups that differ from real use:
 
-- **Raw completion prompts.** Many harnesses feed the model a bare function signature and let it
-  continue, like a base model. Chat models are used through a chat template, and they answer
-  differently, usually better and sometimes worse.
-- **Forced settings.** Harnesses often force greedy decoding, turn thinking off, or override the
-  model's recommended sampling. Users don't.
-- **Budgets that are too small.** A thinking model may need 5,000–10,000 tokens on a hard problem. A
-  768- or 1,024-token cap cuts its reasoning off and scores the stump.
-- **Harness quirks.** A missing chat-template feature, unstripped reasoning text, or a model's own
-  `main()` clashing with the test file can each cost points that have nothing to do with the
-  model's coding.
+- **Raw completion prompts.** A bare function signature for the model to continue, as with a base
+  model. Chat models answer differently through their chat template.
+- **Forced settings.** Greedy decoding, thinking switched off, or sampling that overrides the
+  model's recommended defaults.
+- **Small budgets.** A thinking model can need 5,000–10,000 tokens on a hard problem. A 768- or
+  1,024-token cap cuts the reasoning off and scores what is left.
+- **Harness quirks.** A missing chat-template feature, reasoning text left in the answer, or the
+  model's own `main()` clashing with the test file. Each costs points unrelated to coding ability.
 
-`rcb` does it the way a user would:
+`rcb` instead:
 
-- The model is served normally, with its chat template and reasoning parser.
-- It gets one plain request: *"Complete the following Python function. Reply with the complete
+- serves the model normally, with its chat template and reasoning parser;
+- sends one plain request: *"Complete the following Python function. Reply with the complete
   function in a single code block, including any imports and helper functions it needs."*,
-  followed by the problem.
-- No sampling settings are sent unless you choose them, so the server applies the model's
-  defaults.
-- The budget is large enough for long reasoning.
-- The code in the answer is used as written.
+  followed by the problem;
+- sends no sampling settings unless asked, so the server applies the model's defaults;
+- allows a budget large enough for long reasoning;
+- uses the code in the answer as written;
+- records the server setup with every run, so each score traces back to its exact configuration.
 
-Every run records how the server was set up, so a score can always be traced back to the exact
-configuration that produced it.
+## 2. Comparison with other tools
 
-## 2. How this differs from other tools
-
-No other tool we found does all of these together:
-
-- uses the model's normal chat endpoint;
-- keeps the model's own sampling and thinking defaults;
-- allows token budgets big enough for reasoning models;
-- covers C++ and Go as well as Python;
-- records what the server actually ran;
-- scores in a sandbox.
-
-Each of these exists somewhere, but not all in one tool. Checked against each project's
+Other tools cover parts of this, but none does all of it together: the model's normal chat
+endpoint, its own sampling and thinking defaults, reasoning-sized budgets, C++ and Go as well as
+Python, a record of the server setup, and sandboxed scoring. Each project was checked against its
 documentation and source in November 2026:
 
 | Tool | Languages | How the model is asked | Sampling and length | Generated code runs in |
@@ -63,14 +50,14 @@ documentation and source in November 2026:
 | [Aider polyglot](https://github.com/Aider-AI/aider/blob/main/benchmark/README.md) | C++, Go, Java, JS, Python, Rust | Through aider's file-edit formats, with more than one try | Set by aider | Docker |
 
 Aider polyglot is the most realistic test of agentic editing, but it scores the model and aider's
-editing harness together. Inspect's HumanEval is closest in spirit, but it covers Python only.
-`rcb` answers a narrower question: what a local model scores on everyday function-writing in
-several languages, served the way you serve it. It doesn't replace harder or agentic benchmarks.
+editing harness together. Inspect's HumanEval is closest in spirit, but covers only Python. `rcb`
+measures one narrower thing: everyday function-writing in several languages, with the model served
+as it is used. It does not replace harder or agentic benchmarks.
 
 ## 3. Quick start
 
-You need Linux or macOS, Python 3.10+ and Docker. The scorer image is built locally, in about a
-minute, and is around 650 MB.
+Requirements: Linux or macOS, Python 3.10+ and Docker. The scorer image builds locally in about a
+minute and takes about 650 MB.
 
 ```bash
 git clone https://github.com/definity/realistic-code-bench
@@ -80,152 +67,179 @@ pip install -e .
 rcb setup                     # builds the scorer image
 ```
 
-**A model you already serve.** Here's llama.cpp's server, with a model that doesn't think:
+### A model that is already served
+
+llama.cpp server, with a model that doesn't think (4 slots of 8,192 tokens each):
 
 ```bash
-hf download Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF qwen2.5-coder-1.5b-instruct-q8_0.gguf --local-dir models
-docker run -d --name llamacpp --gpus all -p 127.0.0.1:8080:8080 -v "$PWD/models:/models:ro" \
-  ghcr.io/ggml-org/llama.cpp:server-cuda -m /models/qwen2.5-coder-1.5b-instruct-q8_0.gguf \
-  --jinja -c 32768 -np 4 -ngl 99 --host 0.0.0.0 --port 8080   # 4 slots of 8,192 tokens each
-rcb run --endpoint http://localhost:8080 --model qwen2.5-coder-1.5b \
-  --max-tokens 4096 --temperature 0.2 --out runs/qwen-coder-llamacpp
+hf download Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF \
+  qwen2.5-coder-1.5b-instruct-q8_0.gguf \
+  --local-dir models
+
+docker run -d --name llamacpp --gpus all \
+  -p 127.0.0.1:8080:8080 \
+  -v "$PWD/models:/models:ro" \
+  ghcr.io/ggml-org/llama.cpp:server-cuda \
+  -m /models/qwen2.5-coder-1.5b-instruct-q8_0.gguf \
+  --jinja -c 32768 -np 4 -ngl 99 \
+  --host 0.0.0.0 --port 8080
+
+rcb run \
+  --endpoint http://localhost:8080 \
+  --model qwen2.5-coder-1.5b \
+  --max-tokens 4096 \
+  --temperature 0.2 \
+  --out runs/qwen-coder-llamacpp
 ```
 
-Ollama works the same way, with its own endpoint and model name:
+Ollama:
 
 ```bash
-rcb run --endpoint http://localhost:11434 --model qwen2.5-coder:1.5b \
-  --max-tokens 4096 --temperature 0.2 --out runs/qwen-coder-ollama
+rcb run \
+  --endpoint http://localhost:11434 \
+  --model qwen2.5-coder:1.5b \
+  --max-tokens 4096 \
+  --temperature 0.2 \
+  --out runs/qwen-coder-ollama
 ```
 
-Here's vLLM, with a thinking model:
+vLLM, with a thinking model:
 
 ```bash
-rcb run --endpoint http://localhost:8000 --model deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B \
-  --max-tokens 32768 --out runs/r1-distill
+rcb run \
+  --endpoint http://localhost:8000 \
+  --model deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B \
+  --max-tokens 32768 \
+  --out runs/r1-distill
 ```
 
-**Let the kit start vLLM.** This records the exact launch command. The weights are downloaded,
-as your own user, into your Hugging Face cache (`$HF_HOME`, or `~/.cache/huggingface`):
+### Kit-managed vLLM
+
+The kit starts vLLM itself and records the exact launch command. Weights download as the current
+user into the Hugging Face cache (`$HF_HOME`, or `~/.cache/huggingface`):
 
 ```bash
 rcb setup --vllm-image vllm/vllm-openai:v0.34.0
-rcb run --vllm configs/examples/qwen2.5-coder-1.5b-instruct.toml --out runs/qwen-coder-vllm
+
+rcb run \
+  --vllm configs/examples/qwen2.5-coder-1.5b-instruct.toml \
+  --out runs/qwen-coder-vllm
 ```
 
-**Reports:**
+### Reports
 
 ```bash
-rcb report runs/qwen-coder-llamacpp runs/qwen-coder-vllm   # table, with a difference row for two runs
-rcb report --method runs/qwen-coder-vllm                   # "how these scores were produced"
+# Score table, with a difference row when given two runs
+rcb report runs/qwen-coder-llamacpp runs/qwen-coder-vllm
+
+# "How these scores were produced"
+rcb report --method runs/qwen-coder-vllm
 ```
 
-Some useful options:
+### Options
 
-- `--limit 20` runs a quick smoke test.
-- `--languages py,go` picks the languages.
-- `--extra-body '{"chat_template_kwargs": {"enable_thinking": false}}'` passes server-specific
+- `--limit 20`: a quick smoke test.
+- `--languages py,go`: choose the languages.
+- `--extra-body '{"chat_template_kwargs": {"enable_thinking": false}}'`: pass server-specific
   options.
-- `--deadline-hours 12` stops a run after that long.
+- `--deadline-hours 12`: stop the run after that long.
 
-An interrupted run resumes when you run the same command again. Every answer is saved as soon as
-it arrives. A request that fails with a server error or a dropped connection is retried a few
-times before the run stops.
+Every answer is saved as it arrives, and rerunning the same command resumes an interrupted run.
+Requests that fail with a server error or a dropped connection are retried a few times before the
+run stops.
 
-## 4. Getting the server right
+## 4. Server setup
 
-A score is only as realistic as the server setup. Before a long run, check these:
+A score is only as realistic as the server behind it. Before a long run, check:
 
-- **Chat template.** Use the model's own template. Most servers take it from the model's files.
-  Don't override it unless the model's documentation says to.
-- **Thinking.** Leave the model's default. If a model thinks by default, score it thinking; if it
-  doesn't, don't force it on. If you want both, make two runs and label them.
-- **Reasoning parser.** With vLLM, start thinking models with the model's `--reasoning-parser`, so
-  the reasoning arrives separately and isn't mistaken for the answer. The kit removes leftover
-  thinking only from answers without a code block, so the parser is the reliable way.
-- **Sampling.** vLLM applies the model's `generation_config.json`. Ollama applies the Modelfile's
-  parameters. llama.cpp applies its own launch flags, which may not match the model card. `rcb`
-  records what each server reports, and sends nothing you didn't ask for.
+- **Chat template.** Use the model's own template, which most servers read from the model files.
+  Override it only if the model's documentation says to.
+- **Thinking.** Keep the model's default. To compare thinking on and off, make two labeled runs.
+- **Reasoning parser.** With vLLM, serve thinking models with their `--reasoning-parser` so the
+  reasoning arrives separately from the answer. The kit removes leftover thinking only from
+  answers without a code block, so the parser is the reliable way.
+- **Sampling.** vLLM applies the model's `generation_config.json`, Ollama the Modelfile's
+  parameters, and llama.cpp its own launch flags, which may not match the model card. `rcb`
+  records what each server reports and sends nothing that was not requested.
 - **Context length.** It must hold the prompt plus `--max-tokens`. Ollama's default context is
-  small, so set `num_ctx` in a Modelfile or `OLLAMA_CONTEXT_LENGTH`; `rcb` warns when the context
-  looks too small. With llama.cpp, `-c` is shared across parallel slots unless the server is told
+  small: set `num_ctx` in a Modelfile or `OLLAMA_CONTEXT_LENGTH`. `rcb` warns when the context
+  looks too small. With llama.cpp, `-c` is shared across parallel slots unless configured
   otherwise.
 
 Per server:
 
-- **vLLM:** serve with the model card's recommended options. In kit-managed mode, `serve_args`
-  holds those options and is published with the scores. `host_args` holds machine tuning, such as
-  memory limits or loading strategy, and is recorded separately. See
+- **vLLM:** use the model card's recommended options. In kit-managed mode, `serve_args` holds
+  those options and is published with the scores; `host_args` holds machine tuning such as memory
+  limits or loading strategy, recorded separately. See
   [docs/unified-memory.md](docs/unified-memory.md) for unified-memory machines.
 - **Ollama:** set the context and keep the Modelfile's sampling. The endpoint is
   `http://host:11434`.
-- **llama.cpp server:** start it with `--jinja` so it uses the model's chat template, plus the
-  model card's sampling flags and a large enough `-c`.
+- **llama.cpp server:** start it with `--jinja` to use the model's chat template, plus the model
+  card's sampling flags and a large enough `-c`.
 
-## 5. Settings and why
+## 5. Default settings
 
-- **One answer per problem (n=1).** That's what a user gets. Use `--n` for more.
-- **Token budget:** 32,768 for thinking models and 4,096 for others. Answers that hit the limit
-  are counted and reported, never dropped.
+- **One answer per problem (n=1),** as a user gets. `--n` asks for more.
+- **Token budget:** 32,768 for thinking models, 4,096 for others. Answers that hit the limit are
+  counted and reported, never dropped.
 - **Temperature 0.2 for models without thinking,** the usual setting for code benchmarks of
   instruct models. Thinking models keep their own defaults, which their authors tune and usually
   ask users to keep.
-- **Concurrency:** 16 requests at a time by default. All languages run together over one shared
-  limit, which keeps the server busy through the slow tail of long answers. On memory-tight
-  machines, lower it.
+- **Concurrency:** 16 requests at a time. All languages share one limit, which keeps the server
+  busy through the slow tail of long answers. Lower it on memory-tight machines.
 
-## 6. How answers are scored
+## 6. Scoring
 
 1. **The complete function as written.** The kit takes the code block that defines the requested
-   function, with any imports and helpers the model wrote. It adds the problem's file header
-   (Python imports, C++ includes, the Go package clause and imports). It removes the model's own
-   `main()` and test functions, which would clash with the benchmark's tests. For Go, it also drops
-   imports that only those removed functions used.
-2. **A fallback for partial answers.** If the answer doesn't define the function, for example
-   because it wrote only the body, the code is cleaned up: leftover chat-template tokens, thinking
-   and fences are removed. It's then reshaped to continue the problem's signature, and cut at the
-   problem's stop tokens. The report counts complete answers and continuations separately.
+   function, with any imports and helpers. It adds the problem's file header (Python imports, C++
+   includes, the Go package clause and imports) and removes the model's own `main()` and test
+   functions, which would clash with the benchmark's tests. For Go, it also drops imports used
+   only by the removed functions.
+2. **A fallback for partial answers.** An answer that doesn't define the function, such as a bare
+   body, is cleaned of leftover chat-template tokens, thinking and fences, placed under the
+   problem's signature, and cut at the problem's stop tokens. Reports count complete answers and
+   continuations separately.
 3. **The benchmark authors' own evaluators.** Programs run against the tests with
-   [MultiPL-E](https://github.com/nuprl/MultiPL-E)'s evaluators, vendored in `third_party/multipl-e`,
-   Each problem runs in its own container, so a program can only affect its own problem's
-   result. The container has:
+   [MultiPL-E](https://github.com/nuprl/MultiPL-E)'s evaluators, vendored in
+   `third_party/multipl-e`. Each problem runs in its own container, so a program can only affect
+   its own result. The container has:
     - no network;
-    - an unprivileged user with every capability dropped and no-new-privileges;
+    - an unprivileged user, every capability dropped, and no-new-privileges;
     - a read-only root filesystem;
     - memory, swap, process and scratch-space limits;
     - no writable mount: its only mount is that problem's input, read-only.
 
    The result comes back on the container's output, size-capped, and is accepted only if it
-   covers exactly the programs that were sent. Generated code never runs on your machine.
+   covers exactly the programs that were sent. Generated code never runs on the host.
 
-The problems come from two places:
+Problems:
 
 - **Python:** OpenAI's [HumanEval](https://huggingface.co/datasets/openai/openai_humaneval), 164
   problems.
 - **C++ and Go:** [MultiPL-E](https://huggingface.co/datasets/nuprl/MultiPL-E)'s translations of
-  HumanEval. 161 of the 164 problems survive translation to C++, and 154 to Go.
+  HumanEval: 161 problems in C++ and 154 in Go.
 
-Both datasets are pinned to a fixed revision, and the revision is recorded in every run.
+Both datasets are pinned to a fixed revision, recorded in every run.
 
 ## 7. Reading results
 
-- **Noise.** With one answer per problem, a single problem is worth 0.61 points in Python (1/164),
-  0.62 in C++ (1/161) and 0.65 in Go (1/154). Differences of a point or two between runs are within
-  run-to-run noise. Compare averages over languages, or use `--n`.
-- **Limit hits** mean the model was still going when the budget ran out. A few on hard problems is
-  normal for thinking models. Many means the budget, or the server's context, is too small.
-- **Tokens per answer** includes reasoning. It shows how much a model thinks, which matters for
+- **Noise.** With one answer per problem, one problem is worth 0.61 points in Python (1/164), 0.62
+  in C++ (1/161) and 0.65 in Go (1/154). Differences of a point or two are within run-to-run
+  noise. Compare averages over languages, or use `--n`.
+- **Limit hits** are answers still going when the budget ran out. A few on hard problems is normal
+  for thinking models; many means the budget or the server's context is too small.
+- **Tokens per answer** include reasoning, so they show how much a model thinks, which matters for
   speed as much as for the score.
-- **Continuations.** A high count means the model often skips writing the full function. Its score
-  then depends more on the fallback, so it is less like what a user sees.
+- **Continuations.** A high count means the model often skips writing the full function, so its
+  score depends more on the fallback and is less like what a user sees.
 
-## 8. Pitfalls this method avoids
+## 8. Pitfalls avoided
 
 - Scoring a chat model with raw completion prompts.
 - Forcing thinking on or off, or overriding the model's sampling, without saying so.
-- Budgets that cut reasoning off, and silently counting those answers as wrong.
+- Budgets that cut reasoning off, with those answers silently counted as wrong.
 - Ollama's small default context truncating long answers without an error.
-- Serving a thinking model without its reasoning parser, so its reasoning lands in the answer.
+- Serving a thinking model without its reasoning parser, so the reasoning lands in the answer.
 - Dropping a body-only answer instead of placing it under the signature.
 - The model's own `main()` or tests clashing with the benchmark's test file.
 - Running model-written code on the host.
@@ -233,14 +247,13 @@ Both datasets are pinned to a fixed revision, and the revision is recorded in ev
 ## 9. Adding a language
 
 See [docs/adding-a-language.md](docs/adding-a-language.md). MultiPL-E has translations for about 20
-languages. Each one needs a language entry, assembly rules (with tests), and its toolchain in the
-scorer image.
+languages. Each needs a language entry, assembly rules with tests, and its toolchain in the scorer
+image.
 
 ## 10. Licenses
 
 - This kit: MIT ([LICENSE](LICENSE)).
-- `third_party/multipl-e/`: MultiPL-E's evaluators, under MultiPL-E's license. That's BSD 3-clause
-  with an added clause that its contents may not be used as training data for machine-learning
-  models.
-- The datasets are downloaded at run time under their own terms: OpenAI HumanEval is MIT, and
+- `third_party/multipl-e/`: MultiPL-E's evaluators, under MultiPL-E's license: BSD 3-clause with
+  an added clause that its contents may not be used as training data for machine-learning models.
+- The datasets download at run time under their own terms: OpenAI HumanEval is MIT, and
   MultiPL-E's dataset is under the license above.
