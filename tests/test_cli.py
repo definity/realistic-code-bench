@@ -54,6 +54,7 @@ def test_endpoint_run_writes_run_dir(server, tmp_path):
     run = json.loads((out / "run.json").read_text())
     assert run["model"] == "m" and run["endpoint"] == server.base + "/v1" and run["mode"] == "endpoint"
     assert run["server_info"]["kind"] == "vllm" and run["limit"] == 2 and run["finished"]
+    assert run["rcb_version"] == cli.__version__ and "kit_version" not in run
     assert len((out / "answers_py.jsonl").read_text().splitlines()) == 2
     assert len(json.loads((out / "problems_py.json").read_text())) == 2
 

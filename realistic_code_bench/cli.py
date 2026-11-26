@@ -51,7 +51,7 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--api-key", default=os.environ.get("OPENAI_API_KEY"), help="default: $OPENAI_API_KEY")
     r.add_argument("--deadline-hours", type=float, help="stop after this long (answers so far are kept)")
     r.add_argument("--no-score", action="store_true", help="only collect answers")
-    r.add_argument("--hf-cache", type=Path, help="Hugging Face home for kit-managed vLLM "
+    r.add_argument("--hf-cache", type=Path, help="Hugging Face home for managed vLLM "
                    "(default: $HF_HOME, else ~/.cache/huggingface)")
     r.add_argument("--hardware-note", help="free text shown in the method section")
 
@@ -114,7 +114,7 @@ def _cmd_run(args, parser) -> int:
     s.api_key = args.api_key if not args.vllm else None
     s.deadline_s = args.deadline_hours * 3600 if args.deadline_hours else None
 
-    run = {"kit_version": __version__, "label": args.label or run_dir.name, **record,
+    run = {"rcb_version": __version__, "label": args.label or run_dir.name, **record,
            "request": s.to_json(), "languages": langs, "limit": args.limit,
            "datasets": {l: {"repo": LANGS[l].repo, "config": LANGS[l].config, "revision": LANGS[l].revision}
                         for l in langs},

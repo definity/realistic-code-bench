@@ -1,4 +1,4 @@
-"""Runs inside the kit-managed vLLM container (no network): serve, benchmark, stop.
+"""Runs inside the managed vLLM container (no network): serve, benchmark, stop.
 
 The host writes launch.json and problems_<lang>.json into the run directory first.
 """

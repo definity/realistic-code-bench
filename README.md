@@ -7,7 +7,7 @@ OpenAI-compatible chat endpoint: vLLM, Ollama, llama.cpp server, or anything els
 `/v1/chat/completions`. The model keeps its default thinking mode and sampling. The answers run
 against the benchmark's tests in a locked-down container.
 
-The method is the point of the kit. The code makes it easy to repeat.
+The method is the point of this project. The code makes it easy to repeat.
 
 ## 1. What "realistic" means
 
@@ -68,7 +68,7 @@ pip install -e .
 rcb setup                     # builds the scorer image
 ```
 
-For kit-managed vLLM runs, also build the runner image on the vLLM image the config names:
+For managed vLLM runs, also build the runner image on the vLLM image the config names:
 
 ```bash
 rcb setup --vllm-image vllm/vllm-openai:v0.34.0
@@ -134,11 +134,11 @@ rcb run \
   --out runs/r1-distill
 ```
 
-### Kit-managed vLLM
+### Managed vLLM
 
-The kit starts vLLM itself and records the exact launch command. It needs the runner image from
-`rcb setup --vllm-image` for the config's vLLM image. Weights download as the current user into the
-Hugging Face cache (`$HF_HOME`, or `~/.cache/huggingface`):
+With `--vllm`, `rcb` starts vLLM itself and records the exact launch command. It needs the runner
+image from `rcb setup --vllm-image` for the config's vLLM image. Weights download as the current
+user into the Hugging Face cache (`$HF_HOME`, or `~/.cache/huggingface`):
 
 ```bash
 rcb run \
@@ -182,7 +182,7 @@ A score is only as realistic as the server behind it. Before a long run, check:
   Override it only if the model's documentation says to.
 - **Thinking.** Keep the model's default. To compare thinking on and off, make two labeled runs.
 - **Reasoning parser.** With vLLM, serve thinking models with their `--reasoning-parser` so the
-  reasoning arrives separately from the answer. The kit removes leftover thinking only from
+  reasoning arrives separately from the answer. `rcb` removes leftover thinking only from
   answers without a code block, so the parser is the reliable way.
 - **Sampling.** vLLM applies the model's `generation_config.json`, Ollama the Modelfile's
   parameters, and llama.cpp its own launch flags, which may not match the model card. `rcb`
@@ -194,7 +194,7 @@ A score is only as realistic as the server behind it. Before a long run, check:
 
 Per server:
 
-- **vLLM:** use the model card's recommended options. In kit-managed mode, `serve_args` holds
+- **vLLM:** use the model card's recommended options. In managed mode, `serve_args` holds
   those options and is published with the scores; `host_args` holds machine tuning such as memory
   limits or loading strategy, recorded separately. See
   [docs/unified-memory.md](docs/unified-memory.md) for unified-memory machines.
@@ -216,7 +216,7 @@ Per server:
 
 ## 6. Scoring
 
-1. **The complete function as written.** The kit takes the code block that defines the requested
+1. **The complete function as written.** `rcb` takes the code block that defines the requested
    function, with any imports and helpers. It adds the problem's file header (Python imports, C++
    includes, the Go package clause and imports) and removes the model's own `main()` and test
    functions, which would clash with the benchmark's tests. For Go, it also drops imports used
@@ -278,7 +278,7 @@ image.
 
 ## 10. Licenses
 
-- This kit: MIT ([LICENSE](LICENSE)).
+- This project: MIT ([LICENSE](LICENSE)).
 - `third_party/multipl-e/`: MultiPL-E's evaluators, under MultiPL-E's license: BSD 3-clause with
   an added clause that its contents may not be used as training data for machine-learning models.
 - The datasets download at run time under their own terms: OpenAI HumanEval is MIT, and

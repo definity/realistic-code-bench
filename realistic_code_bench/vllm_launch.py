@@ -1,4 +1,4 @@
-"""Kit-managed vLLM: serve a model and run the benchmark client in one network-less container.
+"""Managed vLLM: serve a model and run the benchmark client in one network-less container.
 
 The config separates the model's recipe (`serve_args`, published with the scores) from machine
 tuning that doesn't change outputs (`host_args`, recorded separately).
