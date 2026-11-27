@@ -5,6 +5,7 @@ tuning that doesn't change outputs (`host_args`, recorded separately).
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shlex
 import sys
@@ -60,8 +61,11 @@ def load_config(path: Path) -> VllmConfig:
 
 
 def runner_image(cfg: VllmConfig) -> str:
+    """Name the runner image after its base: the base's tag for readability, plus a short hash of
+    the full base reference so two bases with the same tag (e.g. two `:latest`) don't share a name."""
     tag = cfg.image.rsplit(":", 1)[1] if ":" in cfg.image.rsplit("/", 1)[-1] else "latest"
-    return f"realistic-code-bench-vllm:{tag}-{__version__}"
+    base = hashlib.sha256(cfg.image.encode()).hexdigest()[:8]
+    return f"realistic-code-bench-vllm:{tag[:64]}-{base}-{__version__}"
 
 
 def model_arg(cfg: VllmConfig) -> str:

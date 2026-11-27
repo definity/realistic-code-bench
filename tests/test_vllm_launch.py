@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 from realistic_code_bench.vllm_launch import (
-    default_hf_home, download_command, launch_record, prepare_hf_cache, load_config, runner_image, serve_command,
+    VllmConfig, default_hf_home, download_command, launch_record, prepare_hf_cache, load_config, runner_image,
+    serve_command,
 )
+from realistic_code_bench.client import RequestSettings
 
 EX = Path(__file__).resolve().parent.parent / "configs" / "examples"
 
@@ -50,7 +52,25 @@ def test_defaults_when_optional_fields_missing(tmp_path):
 
 def test_runner_image_tag():
     cfg = load_config(EX / "qwen2.5-coder-1.5b-instruct.toml")
-    assert runner_image(cfg) == "realistic-code-bench-vllm:v0.34.0-0.1.0"
+    tag = runner_image(cfg)
+    assert tag.startswith("realistic-code-bench-vllm:v0.34.0-") and tag.endswith("-0.1.0")
+
+
+def _runner_for(image):
+    return runner_image(VllmConfig("", None, None, image, [], [], RequestSettings(1)))
+
+
+def test_runner_images_differ_for_bases_with_the_same_tag():
+    assert _runner_for("vllm/vllm-openai:latest") != _runner_for("nvcr.io/nvidia/vllm:latest")
+    assert _runner_for("vllm/vllm-openai") != _runner_for("example.com/vllm-openai")
+
+
+def test_runner_image_is_stable_and_a_valid_docker_tag():
+    import re
+    for image in ["vllm/vllm-openai:v0.34.0", "localhost:5000/vllm", "vllm/vllm-openai@sha256:" + "a" * 64]:
+        tag = _runner_for(image).split(":", 1)[1]
+        assert _runner_for(image) == _runner_for(image)
+        assert re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag), tag
 
 
 def test_serve_command_hub_model(tmp_path):
