@@ -28,9 +28,16 @@ def _totals(stats: dict) -> tuple[int, int, int]:
     return tokens, samples, sum(s["finish_length"] for s in stats.values())
 
 
+def _empty(stats: dict) -> int | None:
+    """Answers with no text (e.g. all reasoning); None for runs that didn't record it."""
+    if not stats or any("empty_content" not in s for s in stats.values()):
+        return None
+    return sum(s["empty_content"] for s in stats.values())
+
+
 def table(run_dirs: list[Path]) -> str:
-    head = "| Run | Python | C++ | Go | Tokens/answer | Limit hits | Complete / continuation | Wall clock |"
-    lines = [head, "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    head = "| Run | Python | C++ | Go | Tokens/answer | Limit hits | Empty | Complete / continuation | Wall clock |"
+    lines = [head, "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     pct = []
     for d in run_dirs:
         run, scores, stats = _load(d)
@@ -42,11 +49,12 @@ def table(run_dirs: list[Path]) -> str:
         wall = max((s["elapsed_s"] for s in stats.values()), default=0)  # languages run concurrently
         cells = [f"{p[l]:.1f}%" if l in p else "–" for l in ORDER]
         lines.append(f"| {run.get('label') or Path(d).name} | " + " | ".join(cells)
-                     + f" | {round(tokens / max(samples, 1)):,} | {hits} | {comp} / {cont} | {_clock(wall)} |")
+                     + f" | {round(tokens / max(samples, 1)):,} | {hits} | {'–' if (e := _empty(stats)) is None else e} | {comp} / {cont} | "
+                     f"{_clock(wall)} |")
     if len(run_dirs) == 2:
         a, b = pct
         cells = [f"{b[l] - a[l]:+.1f}" if l in a and l in b else "–" for l in ORDER]
-        lines.append("| Δ (points) | " + " | ".join(cells) + " |  |  |  |  |")
+        lines.append("| Δ (points) | " + " | ".join(cells) + " |  |  |  |  |  |")
     return "\n".join(lines)
 
 
@@ -60,7 +68,10 @@ def _sampling(req: dict) -> str:
 
 
 def _command_block(launch: dict) -> str:
-    argv = [launch.get("model_arg", "MODEL")] + launch.get("serve_args", [])
+    argv = [launch.get("model_arg", "MODEL")]
+    if launch.get("revision") and argv[0] != "/model":  # a local model has no revision
+        argv += ["--revision", launch["revision"]]
+    argv += launch.get("serve_args", [])
     parts, i, out = argv[1:], 0, []
     while i < len(parts):
         if i + 1 < len(parts) and not parts[i + 1].startswith("--"):
@@ -92,7 +103,8 @@ def method(run_dir: Path) -> str:
     lines.append(f"- **Requests:** `/v1/chat/completions`, one user message, sampling with {_sampling(req)}, "
                  f"up to {req.get('max_tokens', 0):,} new tokens, {req.get('n', 1)} answer{'' if req.get('n', 1) == 1 else 's'} per problem. "
                  f"Answers averaged {round(tokens / max(samples, 1)):,} tokens including any reasoning; "
-                 f"{hits} of {samples} reached the limit.")
+                 f"{hits} of {samples} reached the limit"
+                 + (f" and {empty} were empty." if (empty := _empty(stats)) is not None else "."))
     example = message("py", "<signature and docstring>").split("\n\n")[0]
     lines.append(f"- **Prompt:** each problem's signature and docstring, with the request: *\"{example}\"*")
     lines.append("- **Scoring:** the code in the answer is used as written, including its imports and helper "

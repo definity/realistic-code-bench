@@ -71,6 +71,9 @@ def _mismatch(old: dict, new: dict) -> str | None:
              ("launch", (old.get("launch") or {}).get("argv"), (new.get("launch") or {}).get("argv")),
              ("image", (old.get("launch") or {}).get("image"), (new.get("launch") or {}).get("image"))]
     pairs += [(k, old.get("request", {}).get(k), new["request"].get(k)) for k in COMPARED]
+    old_ds, new_ds = old.get("datasets") or {}, new.get("datasets") or {}
+    pairs += [(f"dataset {lang} revision", old_ds[lang].get("revision"), new_ds[lang].get("revision"))
+              for lang in old_ds if lang in new_ds]
     # a larger --limit extends a run; a smaller one (or a limit on a full run) would drop answers
     a, b = old.get("limit"), new.get("limit")
     if b is not None and (a is None or b < a):
@@ -89,7 +92,10 @@ def _cmd_run(args, parser) -> int:
     run_dir: Path = args.out
     if args.vllm:
         from .vllm_launch import launch_record, load_config, runner_image
-        cfg = load_config(args.vllm)
+        try:
+            cfg = load_config(args.vllm)
+        except ValueError as e:
+            parser.error(str(e))
         if subprocess.run(["docker", "image", "inspect", runner_image(cfg)],
                           capture_output=True).returncode != 0:
             print(f"rcb: runner image for {cfg.image} not found; run "

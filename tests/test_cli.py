@@ -69,6 +69,34 @@ def test_rerun_with_different_settings_refused(server, tmp_path, capsys):
     assert "different settings" in err and "max_tokens: 100 → 200" in err
 
 
+def test_rerun_with_different_dataset_revision_refused(server, tmp_path, capsys):
+    out = tmp_path / "run"
+    assert cli.main(base_args(server, out, "--limit", "1")) == 0
+    run = json.loads((out / "run.json").read_text())
+    run["datasets"]["py"]["revision"] = "0ld0000"
+    (out / "run.json").write_text(json.dumps(run))
+    assert cli.main(base_args(server, out, "--limit", "1")) == 2
+    assert "dataset py revision: 0ld0000 →" in capsys.readouterr().err
+
+
+def test_rerun_adding_a_language_allowed(server, tmp_path, monkeypatch):
+    out = tmp_path / "run"
+    assert cli.main(base_args(server, out, "--limit", "1")) == 0
+    args = base_args(server, out, "--limit", "1")
+    args[args.index("--languages") + 1] = "py,cpp"
+    assert cli.main(args) == 0
+
+
+def test_vllm_config_with_unknown_language_is_an_error(tmp_path, capsys):
+    cfg = tmp_path / "c.toml"
+    cfg.write_text('[model]\nid = "org/m"\n[vllm]\nimage = "vllm/vllm-openai:v0.34.0"\n'
+                   '[request]\nmax_tokens = 100\nlanguages = ["py", "rust"]\n')
+    with pytest.raises(SystemExit) as e:
+        cli.main(["run", "--vllm", str(cfg), "--out", str(tmp_path / "r")])
+    assert e.value.code == 2
+    assert "unknown language(s): rust" in capsys.readouterr().err
+
+
 def test_rerun_with_larger_limit_allowed(server, tmp_path):
     out = tmp_path / "run"
     assert cli.main(base_args(server, out, "--limit", "1")) == 0

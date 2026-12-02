@@ -154,6 +154,10 @@ rcb run \
   --out runs/qwen-coder-vllm
 ```
 
+The vLLM container has no network, but it runs with `--ipc host`, which PyTorch needs for shared
+memory: it shares the host's IPC namespace (shared memory segments, message queues). It runs only
+the model server and `rcb`'s client, never generated code.
+
 ### Reports
 
 ```bash
@@ -262,6 +266,8 @@ Both datasets are pinned to a fixed revision, recorded in every run.
   noise. Compare averages over languages, or use `--n`.
 - **Limit hits** are answers still going when the budget ran out. A few on hard problems is normal
   for thinking models; many means the budget or the server's context is too small.
+- **Empty** answers have no text outside the reasoning, usually because the model was still
+  thinking when the budget ran out. They score as failures.
 - **Tokens per answer** include reasoning, so they show how much a model thinks, which matters for
   speed as much as for the score.
 - **Continuations.** A high count means the model often skips writing the full function, so its

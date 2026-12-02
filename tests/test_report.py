@@ -18,9 +18,9 @@ def make_run(d, label, scores, stats, run_extra=None):
     return d
 
 
-def st(samples, tokens, length, elapsed):
+def st(samples, tokens, length, elapsed, empty=0):
     return {"problems": samples, "samples": samples, "completion_tokens": tokens,
-            "tokens_per_sample": tokens // samples, "finish_length": length, "empty_content": 0,
+            "tokens_per_sample": tokens // samples, "finish_length": length, "empty_content": empty,
             "elapsed_s": elapsed}
 
 
@@ -30,7 +30,7 @@ def sc(p, problems, passed, complete, cont):
 
 def two_runs(tmp_path):
     a = make_run(tmp_path / "a", "base", {"py": sc(0.982, 164, 161, 164, 0), "cpp": sc(0.925, 161, 149, 160, 1)},
-                 {"py": st(164, 164 * 3000, 0, 3600), "cpp": st(161, 161 * 5000, 1, 7200)})
+                 {"py": st(164, 164 * 3000, 0, 3600), "cpp": st(161, 161 * 5000, 1, 7200, empty=2)})
     b = make_run(tmp_path / "b", "tuned", {"py": sc(0.988, 164, 162, 164, 0), "cpp": sc(0.901, 161, 145, 161, 0)},
                  {"py": st(164, 164 * 4000, 0, 1500), "cpp": st(161, 161 * 7000, 2, 1500)})
     return a, b
@@ -39,14 +39,14 @@ def two_runs(tmp_path):
 def test_table_rows(tmp_path):
     a, b = two_runs(tmp_path)
     lines = table([a, b]).splitlines()
-    assert lines[0] == "| Run | Python | C++ | Go | Tokens/answer | Limit hits | Complete / continuation | Wall clock |"
-    assert lines[2] == "| base | 98.2% | 92.5% | – | 3,991 | 1 | 324 / 1 | 2.0 h |"
-    assert lines[3] == "| tuned | 98.8% | 90.1% | – | 5,486 | 2 | 325 / 0 | 25 min |"
+    assert lines[0] == "| Run | Python | C++ | Go | Tokens/answer | Limit hits | Empty | Complete / continuation | Wall clock |"
+    assert lines[2] == "| base | 98.2% | 92.5% | – | 3,991 | 1 | 2 | 324 / 1 | 2.0 h |"
+    assert lines[3] == "| tuned | 98.8% | 90.1% | – | 5,486 | 2 | 0 | 325 / 0 | 25 min |"
 
 
 def test_table_two_runs_has_delta(tmp_path):
     a, b = two_runs(tmp_path)
-    assert table([a, b]).splitlines()[4] == "| Δ (points) | +0.6 | -2.4 | – |  |  |  |  |"
+    assert table([a, b]).splitlines()[4] == "| Δ (points) | +0.6 | -2.4 | – |  |  |  |  |  |"
 
 
 def test_table_three_runs_no_delta(tmp_path):
@@ -67,6 +67,33 @@ def test_method_unset_temperature_says_defaults(tmp_path):
 def test_method_reports_tokens_and_limit_hits(tmp_path):
     a, _ = two_runs(tmp_path)
     assert "averaged 3,991 tokens" in method(a) and "1 of 325 reached the limit" in method(a)
+    assert "2 were empty" in method(a)
+
+
+def test_table_and_method_without_empty_count(tmp_path):
+    # runs from before empty_content was recorded
+    s = st(164, 164, 0, 60)
+    del s["empty_content"]
+    d = make_run(tmp_path / "old", "old", {"py": sc(0.5, 164, 82, 164, 0)}, {"py": s})
+    assert "| old | 50.0% | – | – | 1 | 0 | – | 164 / 0 | 1 min |" in table([d])
+    assert "were empty" not in method(d)
+
+
+def test_method_command_includes_model_revision(tmp_path):
+    launch = {"serve_args": ["--dtype", "bfloat16"], "host_args": [], "model_arg": "org/m",
+              "revision": "abc1234", "image": "vllm/vllm-openai:v0.34.0"}
+    d = make_run(tmp_path / "v", "v", {"py": sc(0.9, 164, 148, 164, 0)}, {"py": st(164, 164, 0, 60)},
+                 {"mode": "vllm", "launch": launch})
+    serve_block = method(d).split("```bash")[1].split("```")[0]
+    assert "--revision abc1234" in serve_block
+
+
+def test_method_command_omits_revision_for_local_model(tmp_path):
+    launch = {"serve_args": [], "host_args": [], "model_arg": "/model", "revision": "abc1234",
+              "image": "vllm/vllm-openai:v0.34.0"}
+    d = make_run(tmp_path / "v", "v", {"py": sc(0.9, 164, 148, 164, 0)}, {"py": st(164, 164, 0, 60)},
+                 {"mode": "vllm", "launch": launch})
+    assert "--revision" not in method(d).split("```bash")[1].split("```")[0]
 
 
 def test_method_lists_host_args_separately(tmp_path):

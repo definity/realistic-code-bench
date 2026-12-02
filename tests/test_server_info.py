@@ -17,9 +17,14 @@ def probe_with(routes):
     return asyncio.run(go())
 
 
-@pytest.mark.parametrize("url", ["http://h:8000", "http://h:8000/", "http://h:8000/v1", "http://h:8000/v1/"])
+@pytest.mark.parametrize("url", ["http://h:8000", "http://h:8000/", "http://h:8000/v1", "http://h:8000/v1/",
+                                 "h:8000", "h:8000/v1", " h:8000/ "])
 def test_normalize_endpoint(url):
     assert normalize_endpoint(url) == "http://h:8000/v1"
+
+
+def test_normalize_endpoint_keeps_https():
+    assert normalize_endpoint("https://api.example.com/v1") == "https://api.example.com/v1"
 
 
 def test_vllm_detected():
