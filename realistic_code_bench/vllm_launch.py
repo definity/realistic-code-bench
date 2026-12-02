@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import __version__
 from .client import RequestSettings
+from .problems import LANGS
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -45,6 +46,10 @@ def load_config(path: Path) -> VllmConfig:
         raise ValueError(f"{path}: [vllm] needs `image`, e.g. \"vllm/vllm-openai:v0.34.0\"")
     if "max_tokens" not in r:
         raise ValueError(f"{path}: [request] needs `max_tokens`")
+    languages = list(r.get("languages", ["py", "cpp", "go"]))
+    unknown = [lang for lang in languages if lang not in LANGS]
+    if unknown:
+        raise ValueError(f"{path}: unknown language(s): {', '.join(unknown)}; choose from {', '.join(LANGS)}")
     local = Path(m["path"]) if "path" in m else None
     return VllmConfig(
         model=m.get("id") or str(local),
@@ -56,7 +61,7 @@ def load_config(path: Path) -> VllmConfig:
         request=RequestSettings(max_tokens=r["max_tokens"], temperature=r.get("temperature"),
                                 n=r.get("n", 1), extra_body=r.get("extra_body"),
                                 concurrency=r.get("concurrency", 16)),
-        languages=list(r.get("languages", ["py", "cpp", "go"])),
+        languages=languages,
     )
 
 

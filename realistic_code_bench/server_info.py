@@ -10,8 +10,12 @@ import aiohttp
 
 
 def normalize_endpoint(url: str) -> str:
-    """`http://host:port`, `.../v1` and `.../v1/` all become `http://host:port/v1`."""
-    parts = urlsplit(url.strip())
+    """`http://host:port`, `.../v1` and `.../v1/` all become `http://host:port/v1`.
+    Without a scheme (`host:port`), http is assumed."""
+    url = url.strip()
+    if "://" not in url:
+        url = "http://" + url
+    parts = urlsplit(url)
     path = parts.path.rstrip("/")
     if not path.endswith("/v1"):
         path += "/v1"
